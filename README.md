@@ -2,59 +2,111 @@
 
 [![Frontend](https://github.com/MayankKandpal03/tomato-frontend/actions/workflows/ci.yml/badge.svg)](https://github.com/MayankKandpal03/tomato-frontend/actions/workflows/ci.yml)
 
-A responsive React and TypeScript client for [Tomato Live Dispatch](https://github.com/MayankKandpal03/tomato-live-dispatch). The API owns prices, payment state, status changes, assignments, arrival estimates and support answers.
+Tomato Live is the React and TypeScript client for [Tomato Live Dispatch](https://github.com/MayankKandpal03/tomato-live-dispatch). Customers can place and track orders, restaurants manage preparation, riders receive offers and admins monitor deliveries.
+
+[Try an order](#try-an-order) · [Role guide](#using-accounts) · [Browser tests](#verification) · [Deployment](#deployment) · [Troubleshooting](#troubleshooting)
 
 ## Run locally
 
-Use Node 24 and npm. Start the [backend and worker](https://github.com/MayankKandpal03/tomato-live-dispatch#quick-start) first. The default API origin is http://127.0.0.1:8000.
+Use Node 24 and npm. If you already have a running API, skip to the second step.
+
+### 1. Start the API and worker
+
+For a first local walkthrough, use a disposable backend with both demo flags enabled. Follow the [backend prerequisites](https://github.com/MayankKandpal03/tomato-live-dispatch#quick-start) and run these commands from the parent directory. Skip the clone if you already have the backend.
 
 ```bash
+git clone https://github.com/MayankKandpal03/tomato-live-dispatch.git Tomato
+cd Tomato
+uv sync --locked
+bash scripts/setup_local.sh
+EVAL_ENABLED=true DEMO_ENABLED=true docker compose up -d --build --wait
+bash scripts/check_release.sh http://127.0.0.1:8000 --probes-only
+```
+
+Expect four HTTP 200 checks. [Swagger UI](http://127.0.0.1:8000/docs) is on the API port. Omit both flags for ordinary accounts. The demo creates test users and signs mock payments, so keep it off on shared or grading hosts.
+
+### 2. Start the browser client
+
+In a second terminal, start in the same parent directory. Skip the first two commands if you are already in this checkout.
+
+```bash
+git clone https://github.com/MayankKandpal03/tomato-frontend.git "Tomato Frontend"
+cd "Tomato Frontend"
 npm ci
 npm run dev
 ```
 
-Open [Tomato Live](http://localhost:5173). Set `API_ORIGIN` before starting Vite to use another trusted API. Requests go through the same-origin proxy. The browser holds access tokens in memory. Reloading signs you out. Never put administrator passwords, JWT signing keys, payment secrets or inference credentials in frontend configuration.
+Open [Tomato Live](http://localhost:5173) or the URL printed by Vite. [Vite](vite.config.ts) proxies `/api`, `/docs` and `/openapi.json` to `http://127.0.0.1:8000`. For a different trusted backend, start Vite with `API_ORIGIN=https://your-api.example npm run dev`. Use the origin alone, without `/api`. Check health and readiness directly on the API port.
 
 ## Try an order
 
-For a disposable local demo, run this from the **backend** checkout after the local setup.
+Choose **Try a demo delivery**. The app creates three API accounts and keeps the demo rider online while you switch roles. Demo coordinates take the place of device GPS. Stay in the same tab until you finish.
 
-```bash
-EVAL_ENABLED=true DEMO_ENABLED=true docker compose up -d --build --wait
-```
+1. **Customer** · Select **New order**, check the sample dish and destination, then choose **Review order** and **Place order**. Select **Pay in demo**. The signed mock payment changes the payment label to **Paid**. The order stays **Placed** until the restaurant accepts.
+2. **Restaurant** · Open the order, choose **Accept order**, then **Mark ready**. Dispatch now searches for a rider.
+3. **Rider** · Choose **Accept offer** within 30 seconds of dispatch, then **Pick up**.
+4. **Customer** · Check for **Live**, the rider marker and the arrival estimate. Ask **Where is my order?** or **Why is it late?** in the support panel.
+5. **Rider** · Choose **Mark delivered** and **Go offline**. Switch to **Customer** to review the restaurant and rider, then select **End demo**.
 
-1. Open the frontend and select **Try a demo delivery**. This action appears only when both demo endpoints are present. The three roles use API-issued tokens. Demo coordinates replace device GPS.
-2. Choose **New order**, check the sample dish and destination, review the quote, place the order and select **Pay in demo**. The API signs a mock payment. No real money moves.
-3. Switch to **Restaurant**, open the order, accept it and mark it ready.
-4. Switch to **Rider**. Accept the offer within 30 seconds and choose **Pick up**. The customer view shows live progress and the rider position.
-5. Mark the delivery complete as the rider. Back in **Customer**, review the kitchen and the rider. On a phone, tap a row to open an order.
-
-Keep demo payments disabled on a grading host. Outside demo mode the payment provider must send the signed webhook directly to the backend.
+On a phone, select an order row to see its details. Ending the demo or reloading clears the session from browser memory. Test records remain on the backend.
 
 ## Using accounts
 
-- **Customers** can register with optional home coordinates, activate demo Plus, browse open restaurants, enter menu items and prices in rupees, set a drop point and check a quote. The API expects item prices in paise and has no menu catalog. A confirmation reuses the same basket and idempotency key on retry. Cancellation shows the applicable refund before submission.
-- **Restaurants** register a pickup location and preparation time. The kitchen queue shows payment and preparation progress.
-- **Riders** choose when to share GPS. The browser sends a heartbeat every five seconds. Going offline or signing out ends location sharing and requests sign-off. The worker releases pending offers when heartbeat or position freshness expires. Assigned work stays with the rider. GPS requires a secure context or localhost.
-- **Admins** sign in using a privately seeded account to inspect assignment counters, surge zones, delays and pending offers. There is no public admin registration.
+Choose **Sign in** to use a registered account, or **Use a token** for an evaluation JWT. You can select a visible order or search by its full ID. Each role has its own permissions.
 
-Use **Sign in → Use a token** for an evaluation account. Search for an order by its full ID or choose it from the order list. Customer and admin tracking uses authenticated SSE at `GET /api/orders/{id}/track`. Snapshots, status and location frames update the map and ETA. Interrupted streams reconnect, and terminal orders clear the live map. The support panel accepts both status and delay questions.
+| Role | What you can do |
+|---|---|
+| Customer | Register with optional home coordinates, activate Plus, browse open restaurants, request a quote, place an order, track it and review a delivery. Before the kitchen accepts, preview the refund and confirm cancellation. |
+| Restaurant | Register a pickup location and preparation time. Accept paid orders and mark them ready. Cancel before pickup when allowed. |
+| Rider | Set capacity at registration. Use **Go online** to grant GPS access, then accept or decline offers and record pickup and delivery. |
+| Admin | Sign in with a privately seeded account. Inspect assignment counts, demand, delay reasons and active orders. Replace a pending offer when necessary. |
+
+The API has no menu catalog. Enter dish names and unit prices in rupees. The client converts them to integer paise. Checkout sends the quoted total and retains one idempotency key for retries on the same confirmation. After a lost connection, retry from that screen. If you reloaded, check the order list before placing another order.
+
+Outside a demo session, the provider must send a [signed payment webhook](https://github.com/MayankKandpal03/tomato-live-dispatch#mock-payment). Never place webhook secrets, JWT signing keys, admin credentials or AI provider keys in the client bundle.
+
+## Rider availability and tracking
+
+- While sharing, the rider view sends a location every five seconds and checks for offers every two seconds. GPS requires HTTPS or localhost. **Go offline** stops sharing and asks the backend to release pending offers. Signing out and leaving the page also attempt sign-off.
+- If the browser cannot reach the API, 60 seconds of silence makes a rider ineligible. The worker checks pending offers every second. An accepted delivery stays with its rider. See the [two-rider handoff check](https://github.com/MayankKandpal03/tomato-live-dispatch#verify-rider-handoff).
+- Customers and admins use authenticated [server-sent events](https://github.com/MayankKandpal03/tomato-live-dispatch#server-sent-events). A fresh snapshot initializes the map. Status, position and ETA updates arrive over the same connection. The client hides stale rider positions and clears the map when an order ends.
+- A temporary stream failure triggers a reconnect after 2.5 seconds. An expired token requires signing in again. The browser sends JWTs in the Authorization header and keeps them in memory.
 
 ## Verification
+
+Run the same build and default browser checks as CI from this checkout.
 
 ```bash
 npm run build
 npx playwright install chromium
 npm test
-# With a disposable backend running and both demo flags enabled
-DEMO_TEST=1 npm test
 ```
 
-The default suite checks responsive layout, registration fields, restaurant pagination past closed pages, quote locking and the checkout retry key. Demo mode adds a complete delivery, tracking, support, reviews, sign-off, registration, Plus and mobile cancellation. Supply `ADMIN_EMAIL` and `ADMIN_PASSWORD` in the test process only to include the admin check. The test server uses port 4173.
+The build type-checks the project and writes `dist/`. Run `npm run preview` to inspect it, then stop preview before testing. Playwright starts Vite at `http://127.0.0.1:4173` and uses Chromium. The [test suite](tests/checkout.spec.ts) selects cases from the environment.
+
+| Command | Expected coverage |
+|---|---|
+| `npm test` | Two checks for responsive layout, registration fields, pagination past closed restaurants, quote locking and retry keys. Three backend-dependent tests are skipped. |
+| `DEMO_TEST=1 npm test` | Four checks with the disposable demo backend. Adds delivery, tracking, support, reviews, rider sign-off, mobile registration, Plus and cancellation. |
+| `DEMO_TEST=1 npm test` with test admin credentials | All five checks, including the admin dashboard. |
+
+For the last check, set `ADMIN_EMAIL` and `ADMIN_PASSWORD` privately in the shell, run `uv run python -m scripts.seed_admin` from the backend directory after startup, then run the test command from this checkout with the same variables. There is no public admin registration. Set `CHROMIUM_PATH` only if you want to supply your own browser executable.
 
 ## Deployment
 
-The [site overlay](https://github.com/MayankKandpal03/tomato-live-dispatch#combined-deployment) builds this Dockerfile, serves the Vite output through Caddy and routes API requests, Swagger, SSE and Socket.IO to the backend. Keep the checkout beside the backend as `Tomato Frontend` or set `FRONTEND_PATH` to this directory. The host needs DNS, persistent certificate storage and public ports 80 and 443.
+The [combined deployment](https://github.com/MayankKandpal03/tomato-live-dispatch#combined-deployment) expects this checkout beside the backend as `Tomato Frontend`. Alternatively, set `FRONTEND_PATH` to its absolute path in the backend deployment environment. Configure DNS, `SITE_ADDRESS`, permanent certificate storage and public TCP ports 80 and 443.
+
+The [Dockerfile](Dockerfile) builds the client with Node and serves `dist/` through [Caddy](Caddyfile). Caddy sends API requests, SSE, Socket.IO, documentation and health probes to the internal `api:8000` service. `API_ORIGIN` is a Vite development and preview setting. To deploy a changed frontend, rebuild the site from the backend checkout with the same Compose files used to start it.
+
+## Troubleshooting
+
+| Symptom | What to check |
+|---|---|
+| The demo button is missing | Open [the proxied schema](http://localhost:5173/openapi.json). The app looks for both `/api/eval/actors` and `/api/demo/orders/{id}/pay` on page load. Restart the backend with both flags and reload. |
+| The kitchen cannot accept | Check the payment label. In demo mode, complete **Pay in demo** as the customer. For other accounts, verify the provider callback. |
+| A rider sees no offer | Check **Online**, a fresh position near the pickup, available capacity and a paid, ready order. The 30-second deadline starts when the backend creates the offer. |
+| Map tiles are blank | Tiles require an internet connection. The map shows coordinates when a tile fails. The order status and ETA come directly from the backend. |
+| The app loads but API calls fail | Verify [readiness](http://127.0.0.1:8000/ready), check the Vite proxy target and restart Vite after changing `API_ORIGIN`. |
 
 ## Design and assets
 
