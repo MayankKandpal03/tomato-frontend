@@ -1,10 +1,9 @@
-import type { RefObject } from "react"
 import gsap from "gsap"
 import { ScrollTrigger } from "gsap/ScrollTrigger"
 import { useGSAP } from "@gsap/react"
 gsap.registerPlugin(useGSAP, ScrollTrigger)
 
-export default function LandingMotion({ root }: { root: RefObject<HTMLElement | null> }) {
+export default function LandingMotion({ root }: { root: HTMLElement }) {
   useGSAP(
     () => {
       gsap.from(".hero-photo img", { scale: 1.08, duration: 1.1, ease: "expo.out" })

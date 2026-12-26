@@ -1,4 +1,4 @@
-import { lazy, Suspense, useRef, useState } from "react"
+import { lazy, Suspense, useState } from "react"
 import {
   ChevronLeft,
   ChevronRight,
@@ -73,15 +73,15 @@ export default function Landing({
   demo?: () => void
   busy: boolean
 }) {
-  const root = useRef<HTMLElement>(null)
+  const [root, setRoot] = useState<HTMLElement | null>(null)
   const [panel, setPanel] = useState(0)
   const [slide, setSlide] = useState(0)
   const reduce = useReducedMotion()
   const [paused, setPaused] = useState(false)
   const primary = () => open("register")
   return (
-    <main ref={root} className="landing overflow-x-hidden w-full max-w-full">
-      {!reduce && (
+    <main ref={setRoot} className="landing overflow-x-hidden w-full max-w-full">
+      {root && !reduce && (
         <Suspense fallback={null}>
           <LandingMotion root={root} />
         </Suspense>

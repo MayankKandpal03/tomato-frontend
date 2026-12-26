@@ -121,6 +121,9 @@ test("paid delivery, live tracking, rider availability, support and reviews", as
   test.skip(!process.env.DEMO_TEST, "Requires a disposable API with both demo flags.")
   const errors: string[] = []
   page.on("pageerror", (e) => errors.push(e.message))
+  page.on("console", (message) => {
+    if (/Invalid scope|GSAP target .*not found/.test(message.text())) errors.push(message.text())
+  })
   await page.goto("/", { waitUntil: "domcontentloaded" })
   await button(page, "Try a demo delivery").click()
   await button(page, "New order").click()
@@ -155,8 +158,9 @@ test("paid delivery, live tracking, rider availability, support and reviews", as
   await button(page, "Review rider").click()
   await expect(page.getByText("Rider · 5 / 5")).toBeVisible()
   await expect(page.locator(".leaflet-container")).toHaveCount(0)
-  expect(errors).toEqual([])
   await button(page, "End demo").click()
+  await expect(page.locator(".hero-photo img")).toBeVisible()
+  expect(errors).toEqual([])
 })
 
 test("customer registration, Plus and cancellation on a phone", async ({ page }) => {
