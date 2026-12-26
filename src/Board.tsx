@@ -18,7 +18,9 @@ import {
   type User,
 } from "./api"
 import { Brand, Choice, Notice } from "./shared"
-import Checkout, { Membership } from "./Checkout"
+import { EditAddress } from "./Address"
+import Kitchen from "./Kitchen"
+import Checkout, { Discovery, Membership } from "./Checkout"
 import OrderDetail from "./OrderDetail"
 import { Rider, usePresence } from "./Rider"
 
@@ -100,27 +102,34 @@ function Orders({
   user,
   session,
   presence,
+  setUser,
 }: {
   user: User
   session: Session
   presence: ReturnType<typeof usePresence>
+  setUser: (user: User) => void
 }) {
   const { role, token } = user
   const [revision, setRevision] = useState(0)
   const [cursors, setCursors] = useState<string[]>([])
   const [selected, setSelected] = useState("")
-  const [checkout, setCheckout] = useState(false)
+  const [checkout, setCheckout] = useState<string | null>(null)
   const [lookup, setLookup] = useState("")
   const { busy, run } = useAction()
   const cursor = cursors.at(-1)
   const page = useRead<Page>(
     "/orders" + (cursor ? "?cursor=" + encodeURIComponent(cursor) : ""),
     token,
-    checkout ? 0 : 5000,
+    checkout !== null ? 0 : 5000,
     revision,
   )
   const id = selected || page.data?.items[0]?.id || ""
-  const current = useRead<Order>(id && !checkout ? "/orders/" + id : null, token, 4500, revision)
+  const current = useRead<Order>(
+    id && checkout === null ? "/orders/" + id : null,
+    token,
+    4500,
+    revision,
+  )
   const order = current.data ?? page.data?.items.find((o) => o.id === id)
   function refresh(next?: string) {
     setRevision((v) => v + 1)
@@ -140,21 +149,20 @@ function Orders({
       setLookup("")
     })
   }
-  if (checkout)
+  if (checkout !== null)
     return (
       <Checkout
         user={user}
-        near={session.near}
-        shopId={session.users.find((u) => u.role === "restaurant")?.id}
-        cancel={() => setCheckout(false)}
+        shopId={checkout}
+        cancel={() => setCheckout(null)}
         created={(o) => {
-          setCheckout(false)
+          setCheckout(null)
           refresh(o.id)
         }}
       />
     )
   const newOrder = () => {
-    setCheckout(true)
+    setCheckout(session.users.find((u) => u.role === "restaurant")?.id || "")
     window.scrollTo(0, 0)
   }
   return (
@@ -176,6 +184,7 @@ function Orders({
           >
             <RefreshCw />
           </Button>
+          {role === "customer" && !session.near && <EditAddress user={user} saved={setUser} />}
           {role === "customer" && (
             <Button size="lg" onClick={newOrder}>
               <Plus data-icon="inline-start" />
@@ -184,7 +193,20 @@ function Orders({
           )}
         </div>
       </div>
-      {role === "customer" && <Membership token={token} />}
+      {role === "customer" && (
+        <>
+          <Membership token={token} />
+          <Discovery
+            key={JSON.stringify(user.home)}
+            user={user}
+            select={(id) => {
+              setCheckout(id)
+              window.scrollTo(0, 0)
+            }}
+          />
+        </>
+      )}
+      {role === "restaurant" && <Kitchen user={user} />}
       {role === "admin" && <Operations token={token} revision={revision} show={show} />}
       {role === "rider" && (
         <Rider
@@ -291,6 +313,7 @@ function Orders({
               user={user}
               refresh={refresh}
               demo={!!session.near}
+              mockPayments={!!session.mockPayments}
               move={presence.move}
             />
           ) : page.data && !id ? (
@@ -349,7 +372,17 @@ export default function Board({ session, exit }: { session: Session; exit: () =>
           {session.near ? "End demo" : "Sign out"}
         </Button>
       </header>
-      <Orders key={user.id} user={user} session={session} presence={presence} />
+      {session.near && (
+        <div className="demo-banner">
+          <b>Practice delivery</b> · {user.name} ·{" "}
+          {user.role === "customer"
+            ? "Choose dishes, place the order and pay. Share the code only at handoff."
+            : user.role === "restaurant"
+              ? "Accept a paid order and mark it ready when prepared."
+              : "Accept the offer, collect the meal and ask the customer for their code."}
+        </div>
+      )}
+      <Orders key={user.id} user={user} setUser={setUser} session={session} presence={presence} />
     </main>
   )
 }

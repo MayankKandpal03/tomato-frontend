@@ -21,14 +21,14 @@ function App() {
       .then((r) => (r.ok ? r.json() : null))
       .then((schema) => {
         setEnabled(
-          !!(schema?.paths?.["/api/demo/orders/{id}/pay"] && schema?.paths?.["/api/eval/actors"]),
+          !!(schema?.paths?.["/api/demo/orders/{id}/pay"] && schema?.paths?.["/api/demo/session"]),
         )
       })
       .catch(() => setEnabled(false))
   }, [])
   function enter(s?: Session) {
     setMode(undefined)
-    setSession(s)
+    setSession(s ? { ...s, mockPayments: enabled } : undefined)
     window.scrollTo(0, 0)
   }
   return (

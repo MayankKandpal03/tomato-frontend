@@ -6,7 +6,14 @@ import { auth, terminal, words, type Point, type Order } from "./api"
 const RouteMap = lazy(() => import("./RouteMap"))
 type Frame = Pick<
   Order,
-  "version" | "status" | "eta_at" | "eta_seconds" | "stale" | "batched" | "stops_before_you"
+  | "remaining_m"
+  | "version"
+  | "status"
+  | "eta_at"
+  | "eta_seconds"
+  | "stale"
+  | "batched"
+  | "stops_before_you"
 > & { rider: Point | null; offline: boolean | null }
 
 async function listen(
@@ -142,6 +149,7 @@ export default function Tracking({
             </strong>
             {active && <span className="positive">{connection}</span>}
           </div>
+          {data.remaining_m != null && <p>{(data.remaining_m / 1000).toFixed(2)} km remaining</p>}
           {data.batched && (
             <p>Shared trip · {data.stops_before_you ? "One stop before you" : "First drop"}</p>
           )}

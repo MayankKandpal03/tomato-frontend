@@ -2,12 +2,49 @@ import { useEffect, useRef, useState } from "react"
 import { toast } from "sonner"
 
 export type Role = "customer" | "restaurant" | "rider" | "admin"
-export type User = { id: string; name: string; role: Role; token: string }
+export type User = {
+  id: string
+  name: string
+  role: Role
+  token: string
+  address?: string
+  home?: Point
+  max_load_g?: number
+  load_g?: number
+  active_orders?: number
+  reserved_slots?: number
+}
 export type Point = { lat: number; lng: number }
-export type Session = { users: User[]; near?: Point }
-export type Shop = Point & { id: string; name: string; avg_prep_minutes: number; is_open: boolean }
-export type Item = { name: string; quantity: number; price: number }
+export type Session = { users: User[]; near?: Point; mockPayments?: boolean }
+export type Shop = Point & {
+  id: string
+  name: string
+  avg_prep_minutes: number
+  is_open: boolean
+  distance_m: number
+  cuisine: string
+  description: string
+  address: string
+  opens_at: string
+  closes_at: string
+}
+export type Dish = {
+  id: string
+  name: string
+  description: string
+  daily_quantity: number
+  portion_size: number
+  unit: string
+  grams_per_piece?: number
+  portion_g: number
+  price: number
+  remaining: number
+  available: boolean
+  orderable: boolean
+}
+export type Item = { dish_id: string; name: string; quantity: number; price: number }
 export type Quote = {
+  load_g: number
   subtotal: number
   distance_m: number
   delivery_fee: number
@@ -20,6 +57,10 @@ export type Order = Quote & {
   status: string
   payment_status: string
   items: Item[]
+  payment_expires_at?: string
+  delivered_at?: string
+  pickup_address?: string
+  remaining_m?: number
   restaurant_id: string
   rider_id: string | null
   created_at: string
@@ -131,22 +172,14 @@ export function useAction() {
 }
 
 export async function demoSession(): Promise<Session> {
-  const near = {
-    lat: +(28.5 + Math.random() * 0.25).toFixed(5),
-    lng: +(77.05 + Math.random() * 0.3).toFixed(5),
-  }
   type Credential = Pick<User, "id" | "token">
-  const actors = await request<Record<string, Credential[]>>("/eval/actors", "", {
-    near,
-    customers: 1,
-    riders: 1,
-    restaurants: 1,
-    rider_capacity: 2,
-  })
-  const users = (["customer", "restaurant", "rider"] as const).map((role) => ({
-    ...actors[role + "s"][0],
-    role,
-    name: "Demo " + role,
-  }))
-  return { users, near }
+  const actors = await request<Record<string, Credential[]>>("/demo/session", "", {})
+  const users = await Promise.all(
+    (["customers", "restaurants", "riders"] as const).map(async (role) => {
+      const { token } = actors[role][0]
+      return { ...(await request<User>("/auth/me", token)), token }
+    }),
+  )
+  const shop = await request<Shop>("/restaurants/" + users[1].id, users[1].token)
+  return { users, near: { lat: shop.lat, lng: shop.lng }, mockPayments: true }
 }

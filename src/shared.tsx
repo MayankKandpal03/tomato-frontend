@@ -32,40 +32,6 @@ export function TextField({ label, ...props }: ComponentProps<"input"> & { label
     </Field>
   )
 }
-export function Coordinates({
-  optional = false,
-  lat,
-  lng,
-}: {
-  optional?: boolean
-  lat?: number
-  lng?: number
-}) {
-  return (
-    <div className="pair">
-      <TextField
-        name="lat"
-        label="Latitude"
-        type="number"
-        min="-85.05"
-        max="85.05"
-        step="any"
-        defaultValue={lat}
-        required={!optional}
-      />
-      <TextField
-        name="lng"
-        label="Longitude"
-        type="number"
-        min="-180"
-        max="180"
-        step="any"
-        defaultValue={lng}
-        required={!optional}
-      />
-    </div>
-  )
-}
 export function Choice({
   values,
   value,

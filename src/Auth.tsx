@@ -9,7 +9,8 @@ import {
 import { FieldGroup } from "@/components/ui/field"
 import { Button } from "@/components/ui/button"
 import { request, problem, type User, type Session } from "./api"
-import { Choice, Coordinates, Notice, Submit, TextField } from "./shared"
+import Address from "./Address"
+import { Choice, Notice, Submit, TextField } from "./shared"
 
 export type Mode = "login" | "register" | "token"
 export default function Auth({
@@ -43,14 +44,27 @@ export default function Auth({
         const creds = { email: fields.email.trim(), password: fields.password }
         if (signup) {
           const profile: Record<string, unknown> = { ...creds, role, name: fields.name.trim() }
-          if (role === "rider") profile.capacity = +fields.capacity
+          profile.phone = fields.phone.replace(/[ ()-]/g, "")
+          if (role !== "restaurant") profile.age = +fields.age
+          if (role !== "rider") profile.address = fields.address.trim()
+          if (role === "rider")
+            Object.assign(profile, {
+              capacity: +fields.capacity,
+              vehicle: fields.vehicle,
+              max_load_g: Math.round(+fields.weight * 1000),
+            })
           if (role === "restaurant")
             Object.assign(profile, {
+              owner_name: fields.owner_name,
+              cuisine: fields.cuisine,
+              description: fields.description,
+              opens_at: fields.opens_at,
+              closes_at: fields.closes_at,
               lat: +fields.lat,
               lng: +fields.lng,
               avg_prep_minutes: +fields.prep,
             })
-          if (role === "customer" && (fields.lat || fields.lng)) {
+          if (role === "customer") {
             if (!fields.lat || !fields.lng) throw new Error("Enter both coordinates for your home.")
             Object.assign(profile, { home_lat: +fields.lat, home_lng: +fields.lng })
           }
@@ -73,7 +87,7 @@ export default function Auth({
         if (!open && !busy) close()
       }}
     >
-      <DialogContent>
+      <DialogContent className={signup ? "profile-dialog" : undefined}>
         <DialogHeader>
           <DialogTitle>{title}</DialogTitle>
           <DialogDescription>
@@ -131,30 +145,84 @@ export default function Auth({
                   />
                 </>
               )}
+              {signup && (
+                <div className="pair">
+                  <TextField
+                    name="phone"
+                    label="Phone number"
+                    type="tel"
+                    autoComplete="tel"
+                    pattern="[+]?[0-9]{7,15}"
+                    placeholder="+919876543210"
+                    required
+                  />
+                  {role === "restaurant" ? (
+                    <TextField name="owner_name" label="Owner’s name" maxLength={120} required />
+                  ) : (
+                    <TextField name="age" label="Age" type="number" min="1" max="120" required />
+                  )}
+                </div>
+              )}
               {signup &&
                 (role === "rider" ? (
-                  <TextField
-                    name="capacity"
-                    defaultValue={2}
-                    type="number"
-                    min={1}
-                    max={5}
-                    required
-                    label="Orders per trip"
-                  />
-                ) : (
                   <>
-                    <p>{role === "customer" ? "Home location (optional)" : "Pickup location"}</p>
-                    <Coordinates optional={role === "customer"} />
-                    {role === "restaurant" && (
+                    <TextField
+                      name="vehicle"
+                      label="Vehicle details"
+                      placeholder="Scooter, model and registration"
+                      required
+                      maxLength={120}
+                    />
+                    <div className="pair">
                       <TextField
-                        label="Preparation time in minutes"
-                        name="prep"
+                        name="weight"
+                        label="Max load (kg)"
                         type="number"
-                        defaultValue={15}
-                        min={1}
+                        min="0.001"
+                        max="1000"
+                        step="0.001"
                         required
                       />
+                      <TextField
+                        name="capacity"
+                        defaultValue={2}
+                        type="number"
+                        min={1}
+                        max={2}
+                        required
+                        label="Orders per trip"
+                      />
+                    </div>
+                  </>
+                ) : (
+                  <>
+                    <Address key={role} />
+                    {role === "restaurant" && (
+                      <>
+                        <TextField
+                          name="description"
+                          label="Restaurant description"
+                          required
+                          maxLength={500}
+                        />
+                        <TextField name="cuisine" label="Cuisine" required maxLength={120} />
+                        <div className="pair">
+                          <TextField name="opens_at" type="time" label="Opens at" required />
+                          <TextField name="closes_at" type="time" label="Closes at" required />
+                        </div>
+                        <p>
+                          Hours are for display. Add five distinct dishes to start receiving orders
+                          at any time.
+                        </p>
+                        <TextField
+                          label="Preparation time in minutes"
+                          name="prep"
+                          type="number"
+                          defaultValue={15}
+                          min={1}
+                          required
+                        />
+                      </>
                     )}
                   </>
                 ))}

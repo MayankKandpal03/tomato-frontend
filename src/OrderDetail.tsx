@@ -167,12 +167,19 @@ type Props = {
   order: Order
   refresh: () => void
   demo: boolean
+  mockPayments: boolean
   move: (p: Point) => void
 }
-export default function OrderDetail({ user, order, refresh, demo, move }: Props) {
+export default function OrderDetail({ user, order, refresh, demo, mockPayments, move }: Props) {
   const { token, role } = user
   const { status, id, payment_status: payment } = order
   const path = "/orders/" + id
+  const [pin, setPin] = useState("")
+  const delivery = useRead<{ otp: string | null; expires_in: number }>(
+    role === "customer" && status === "PICKED_UP" ? path + "/otp" : null,
+    token,
+    2500,
+  )
   const [cancel, setCancel] = useState(false)
   const [reason, setReason] = useState("")
   const { data: policy, error } = useRead<{
@@ -206,7 +213,7 @@ export default function OrderDetail({ user, order, refresh, demo, move }: Props)
         ? ["READY", "Mark ready"]
         : riding && status === "READY" && order.rider_id
           ? ["PICKED_UP", "Pick up"]
-          : riding && status === "PICKED_UP"
+          : role === "rider" && status === "PICKED_UP"
             ? ["DELIVERED", "Mark delivered"]
             : null
   return (
@@ -226,12 +233,55 @@ export default function OrderDetail({ user, order, refresh, demo, move }: Props)
         </strong>
       </div>
       {payment === "PENDING" && status === "PLACED" && (
-        <p>Waiting for payment confirmation before the kitchen can accept.</p>
+        <p>
+          Waiting for payment.{" "}
+          {order.payment_expires_at &&
+            "Portions held until " + new Date(order.payment_expires_at).toLocaleTimeString() + "."}
+        </p>
       )}
-      {status === "READY" && !order.rider_id && <p>Finding a nearby rider.</p>}
+      {payment === "PAID" && !order.rider_id && <p>Finding a nearby rider.</p>}
+      {role === "rider" && ["ACCEPTED", "PLACED"].includes(status) && (
+        <p>Head to the kitchen. Pickup unlocks when the food is ready.</p>
+      )}
+      {status === "DELIVERED" && order.delivered_at && (
+        <p role="status">Delivered {new Date(order.delivered_at).toLocaleString()}</p>
+      )}
+      {status === "PICKED_UP" && role === "customer" && (
+        <div className="handover" aria-live="polite">
+          <b>Out for delivery</b>
+          <Notice text={delivery.error} />
+          {delivery.data?.otp ? (
+            <>
+              <p>Share this code after receiving your food.</p>
+              <strong aria-label="Delivery OTP">{delivery.data.otp}</strong>
+              <p>
+                Expires in {Math.ceil(delivery.data.expires_in / 60)} min. A new code appears while
+                your rider is nearby.
+              </p>
+            </>
+          ) : (
+            <p>Your delivery code appears when the rider is within 1 km.</p>
+          )}
+        </div>
+      )}
+      {status === "PICKED_UP" && role === "rider" && (
+        <label className="handover">
+          Delivery OTP
+          <Input
+            type="text"
+            inputMode="numeric"
+            autoComplete="off"
+            maxLength={6}
+            value={pin}
+            onChange={(e) => setPin(e.target.value.replace(/[^0-9]/g, ""))}
+            placeholder="Six digits from customer"
+          />
+          {demo && <p>Switch to Customer to see the code once the simulated rider arrives.</p>}
+        </label>
+      )}
       {order.rider_id && <p>Rider {short(order.rider_id)}</p>}
       <div className="actions">
-        {demo && role === "customer" && payment === "PENDING" && status === "PLACED" && (
+        {mockPayments && role === "customer" && payment === "PENDING" && status === "PLACED" && (
           <Button
             disabled={busy}
             onClick={() => action("/demo" + path + "/pay", {}, "Demo payment confirmed")}
@@ -241,8 +291,14 @@ export default function OrderDetail({ user, order, refresh, demo, move }: Props)
         )}
         {next && (
           <Button
-            disabled={busy}
-            onClick={() => action(path + "/status", { status: next[0] }, words(next[0]))}
+            disabled={busy || (next[0] === "DELIVERED" && pin.length !== 6)}
+            onClick={() =>
+              action(
+                path + "/status",
+                { status: next[0], otp: next[0] === "DELIVERED" ? pin : undefined },
+                words(next[0]),
+              )
+            }
           >
             {next[1]}
           </Button>
@@ -312,7 +368,8 @@ export default function OrderDetail({ user, order, refresh, demo, move }: Props)
       <Receipt items={order.items} quote={order} />
       <div>
         <p>
-          Kitchen {short(order.restaurant_id)} · {order.pickup.lat}, {order.pickup.lng}
+          Kitchen {order.pickup_address || short(order.restaurant_id)} · {order.pickup.lat},{" "}
+          {order.pickup.lng}
         </p>
         <p>
           Drop · {order.address} {order.drop.lat}, {order.drop.lng}

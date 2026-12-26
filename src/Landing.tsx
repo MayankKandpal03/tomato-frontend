@@ -24,7 +24,7 @@ const roles = [
   [
     "Customers",
     "table",
-    "Pick a restaurant, enter your dishes and see the delivery fee before you confirm.",
+    "Browse nearby menus, choose your portions and check delivery costs before paying.",
   ],
   [
     "Restaurants",

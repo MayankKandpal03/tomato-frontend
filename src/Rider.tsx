@@ -107,7 +107,15 @@ export function usePresence(rider?: User, near?: Point) {
   }
   return { sharing, online, status, error, toggle, move }
 }
-type Offer = { offer_id: string; order_id: string }
+type Offer = {
+  offer_id: string
+  order_id: string
+  pickup: Point
+  drop: Point
+  distance_m: number
+  load_g: number
+  expires_at: string
+}
 export function Rider({
   user,
   presence,
@@ -122,8 +130,9 @@ export function Rider({
   refresh: (id?: string) => void
 }) {
   const url = "/riders/" + user.id
-  const { data, error } = useRead<{ offers: Offer[] }>(
-    presence.sharing ? url + "/offers" : null,
+  const profile = useRead<User>("/auth/me", user.token, 5000, revision)
+  const { data, error } = useRead<Offer[]>(
+    presence.sharing ? url + "/offers/details" : null,
     user.token,
     2000,
     revision,
@@ -171,9 +180,15 @@ export function Rider({
           {presence.sharing ? "Go offline" : "Go online"}
         </Button>
       </div>
-      <Notice text={presence.error || error || rating.error} />
-      {presence.online && !data?.offers.length && <p>Waiting for nearby offers.</p>}
-      {data?.offers.map((item) => (
+      {profile.data?.max_load_g && (
+        <p>
+          {profile.data.active_orders} active · {profile.data.reserved_slots} reserved ·{" "}
+          {profile.data.load_g} / {profile.data.max_load_g} g in use
+        </p>
+      )}
+      <Notice text={presence.error || error || rating.error || profile.error} />
+      {presence.online && !data?.length && <p>Waiting for nearby offers.</p>}
+      {data?.map((item) => (
         <div className="offer line" key={item.offer_id}>
           <div>
             <Badge>
@@ -181,7 +196,16 @@ export function Rider({
               New offer
             </Badge>
             <strong> {short(item.order_id)}</strong>
-            <p>Expires 30 seconds after dispatch.</p>
+            <p>
+              {(item.distance_m / 1000).toFixed(1)} km · {item.load_g} g · Respond by{" "}
+              {new Date(item.expires_at).toLocaleTimeString()}
+            </p>
+            <p>
+              Pickup · {item.pickup.lat.toFixed(5)}, {item.pickup.lng.toFixed(5)}
+            </p>
+            <p>
+              Drop · {item.drop.lat.toFixed(5)}, {item.drop.lng.toFixed(5)}
+            </p>
           </div>
           <div className="actions">
             <Button variant="outline" disabled={busy} onClick={() => respond(item, "decline")}>

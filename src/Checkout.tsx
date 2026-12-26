@@ -1,25 +1,17 @@
-import { useEffect, useRef, useState, type FormEvent } from "react"
-import { ArrowLeft, Plus, Trash2, LocateFixed } from "lucide-react"
+import { useState } from "react"
+import { ArrowLeft, MapPin, Minus, Plus, ShoppingBag, Utensils } from "lucide-react"
 import { Button } from "@/components/ui/button"
-import { Field, FieldGroup, FieldLabel } from "@/components/ui/field"
-import {
-  Select,
-  SelectTrigger,
-  SelectContent,
-  SelectValue,
-  SelectItem,
-  SelectGroup,
-} from "@/components/ui/select"
 import { Textarea } from "@/components/ui/textarea"
-import { Skeleton } from "@/components/ui/skeleton"
 import { Separator } from "@/components/ui/separator"
-import { Coordinates, Notice, TextField, Submit } from "./shared"
+import { Skeleton } from "@/components/ui/skeleton"
+import { Notice } from "./shared"
 import {
   money,
   problem,
   request,
   useAction,
   useRead,
+  type Dish,
   type Item,
   type Order,
   type Point,
@@ -55,6 +47,7 @@ export function Receipt({ items, quote }: { items: Item[]; quote: Quote }) {
       {quote.waived_amount > 0 && (
         <p className="positive">You saved {money(quote.waived_amount)} with Plus.</p>
       )}
+      {quote.load_g > 0 && <p>Food load · {quote.load_g} g</p>}
       <Separator />
       <div className="line total">
         <strong>Total</strong>
@@ -67,12 +60,12 @@ export function Receipt({ items, quote }: { items: Item[]; quote: Quote }) {
 export function Membership({ token }: { token: string }) {
   const [revision, setRevision] = useState(0)
   const [key] = useState(() => crypto.randomUUID())
-  const { data, error } = useRead<{ plan: string; expires_at: string; base_fee: number }>(
-    "/memberships/me",
-    token,
-    0,
-    revision,
-  )
+  const { data, error } = useRead<{
+    plan: string
+    expires_at: string
+    base_fee: number
+    price: number
+  }>("/memberships/me", token, 0, revision)
   const { run, busy } = useAction()
   if (!data) return <Notice text={error} />
   return (
@@ -81,7 +74,7 @@ export function Membership({ token }: { token: string }) {
         <p>Plus · Base fee waived until {new Date(data.expires_at).toLocaleDateString("en-IN")}</p>
       ) : (
         <>
-          <p>Waive the {money(data.base_fee)} base fee for 30 days with demo Plus.</p>
+          <p>Plus · Free up to 5 km for 30 days. Beyond that, ₹10 per started km.</p>
           <Button
             variant="outline"
             disabled={busy}
@@ -92,7 +85,7 @@ export function Membership({ token }: { token: string }) {
               })
             }
           >
-            Activate Plus
+            Buy Plus · {money(data.price)} (mock)
           </Button>
         </>
       )}
@@ -100,319 +93,304 @@ export function Membership({ token }: { token: string }) {
   )
 }
 
+export function Discovery({ user, select }: { user: User; select: (id: string) => void }) {
+  const [offset, setOffset] = useState(0)
+  const { data, error } = useRead<Shop[]>(
+    "/restaurants?limit=100&offset=" + offset,
+    user.token,
+    30000,
+  )
+  const kitchens = data?.filter((s) => s.is_open)
+  return (
+    <section className="discovery">
+      <div className="line">
+        <h2>Nearby kitchens</h2>
+        <span>Within 18 km</span>
+      </div>
+      <p className="destination">
+        <MapPin size={17} />
+        {user.address || "Saved delivery address"}
+      </p>
+      <Notice text={error} />
+      {!data && !error && <Skeleton className="h-24 w-full" />}
+      <div className="kitchen-list">
+        {kitchens?.map((shop) => (
+          <button type="button" key={shop.id} onClick={() => select(shop.id)}>
+            <span className="kitchen-symbol">
+              <Utensils size={19} />
+            </span>
+            <span>
+              <b>{shop.name}</b>
+              <small>
+                {shop.cuisine} · {(shop.distance_m / 1000).toFixed(1)} km · {shop.avg_prep_minutes}{" "}
+                min prep
+              </small>
+            </span>
+          </button>
+        ))}
+      </div>
+      {kitchens?.length === 0 && (
+        <p>No live kitchens here yet. A kitchen appears once it has five dishes.</p>
+      )}
+      <div className="actions">
+        {offset > 0 && (
+          <Button variant="outline" onClick={() => setOffset(offset - 100)}>
+            Previous restaurants
+          </Button>
+        )}
+        {data?.length === 100 && (
+          <Button variant="outline" onClick={() => setOffset(offset + 100)}>
+            More restaurants
+          </Button>
+        )}
+      </div>
+    </section>
+  )
+}
+
 export default function Checkout({
   user,
-  near,
   shopId,
   cancel,
   created,
 }: {
   user: User
-  near?: Point
-  shopId?: string
+  shopId: string
   cancel: () => void
-  created: (order: Order) => void
+  created: (o: Order) => void
 }) {
+  const [selected, choose] = useState(shopId)
   const { token } = user
-  const [shops, setShops] = useState<Shop[]>([])
-  const [selected, setSelected] = useState("")
-  const [offset, setOffset] = useState(0)
-  const [more, setMore] = useState(false)
-  const [loading, setLoading] = useState(true)
-  const [lines, setLines] = useState([0])
-  const [error, setError] = useState("")
+  const [quantities, update] = useState<Record<string, number>>({})
+  const [note, setNote] = useState("")
+  const [confirmation, review] = useState<Confirmation>()
   const [pending, setPending] = useState(false)
-  const [confirmation, setConfirmation] = useState<Confirmation>()
-  const counter = useRef(0)
-  const form = useRef<HTMLFormElement>(null)
-  const { data: rating } = useRead<{ count: number; average: number }>(
-    selected ? "/restaurants/" + selected + "/rating" : null,
+  const [error, setError] = useState("")
+  const [rev, refresh] = useState(0)
+  const shopPath = selected ? "/restaurants/" + selected : null
+  const shop = useRead<Shop>(shopPath, token)
+  const rating = useRead<{ count: number; average: number }>(
+    shopPath ? shopPath + "/rating" : null,
     token,
   )
-  const [retry, setRetry] = useState(0)
-  useEffect(() => {
-    const ctrl = new AbortController()
-    async function load() {
-      setLoading(true)
-      setError("")
-      try {
-        const page = shopId
-          ? [
-              await request<Shop>(
-                "/restaurants/" + shopId,
-                token,
-                undefined,
-                undefined,
-                ctrl.signal,
-              ),
-            ]
-          : await request<Shop[]>(
-              "/restaurants?limit=100&offset=" + offset,
-              token,
-              undefined,
-              undefined,
-              ctrl.signal,
-            )
-        if (ctrl.signal.aborted) return
-        const available = page.filter((s) => s.is_open)
-        setShops((old) => (offset ? [...old, ...available] : available))
-        setSelected((old) => old || available[0]?.id || "")
-        setMore(!shopId && page.length === 100)
-      } catch (err) {
-        if (!ctrl.signal.aborted) {
-          setError(problem(err))
-          setMore(true)
-        }
-      } finally {
-        if (!ctrl.signal.aborted) setLoading(false)
-      }
-    }
-    void load()
-    return () => ctrl.abort()
-  }, [offset, shopId, token, retry])
-  function locate() {
-    if (!navigator.geolocation)
-      return setError("Enter coordinates or use a secure connection to share your location.")
-    navigator.geolocation.getCurrentPosition(
-      ({ coords }) => {
-        const values = form.current?.elements
-        if (!values || form.current?.querySelector("fieldset:disabled")) return
-        for (const [name, value] of [
-          ["lat", coords.latitude],
-          ["lng", coords.longitude],
-        ] as const) {
-          const input = values.namedItem(name) as HTMLInputElement
-          input.value = value.toFixed(6)
-        }
-        setError("")
-      },
-      () => setError("Location unavailable. Enter your coordinates or use your saved home."),
-      { timeout: 10000 },
-    )
-  }
-  async function submit(e: FormEvent<HTMLFormElement>) {
-    e.preventDefault()
-    if (pending || loading) return
+  const menu = useRead<Dish[]>(
+    shopPath ? shopPath + "/menu" : null,
+    token,
+    confirmation ? 0 : 12000,
+    rev,
+  )
+  const items = (menu.data || [])
+    .filter((d) => quantities[d.id] > 0)
+    .map((d) => ({ dish_id: d.id, name: d.name, quantity: quantities[d.id], price: d.price }))
+  const subtotal = items.reduce((n, item) => n + item.price * item.quantity, 0)
+  const invalid = menu.data?.some(
+    (d) => quantities[d.id] > 0 && (!d.orderable || quantities[d.id] > d.remaining),
+  )
+  function changeShop(id: string) {
+    choose(id)
+    update({})
+    setNote("")
     setError("")
-    const fields = new FormData(e.currentTarget)
+    window.scrollTo(0, 0)
+  }
+  async function submit() {
+    if (pending || !shop.data) return
     setPending(true)
+    setError("")
     try {
       if (confirmation) {
         const { basket, key, quote } = confirmation
-        const order = await request<Order>(
-          "/orders",
-          token,
-          { ...basket, expected_total: quote.total },
-          key,
+        created(
+          await request<Order>("/orders", token, { ...basket, expected_total: quote.total }, key),
         )
-        created(order)
-        return
+      } else {
+        const basket = {
+          restaurant_id: selected,
+          items,
+          address: user.address,
+          drop: user.home,
+          note: note.trim() || undefined,
+        }
+        const quote = await request<Quote>("/orders/quote", token, basket)
+        review({ basket, quote, key: crypto.randomUUID(), restaurant: shop.data.name })
+        window.scrollTo(0, 0)
       }
-      const field = (name: string) => String(fields.get(name) ?? "").trim()
-      const restaurant = shops.find((s) => s.id === selected)
-      if (!restaurant) throw new Error("Choose a restaurant that is open.")
-      if (!!field("lat") !== !!field("lng")) throw new Error("Enter both delivery coordinates.")
-      const items = lines.map((id) => ({
-        name: field("item" + id),
-        price: Math.round(Number(field("price" + id)) * 100),
-        quantity: Number(field("qty" + id)),
-      }))
-      if (items.some((i) => !i.name || !Number.isSafeInteger(i.price * i.quantity)))
-        throw new Error("Check your dish names and prices.")
-      // The receipt, delivery address and eventual POST all share this exact snapshot.
-      const basket: Basket = {
-        restaurant_id: selected,
-        items,
-        address: field("address") || undefined,
-        note: field("note") || undefined,
-      }
-      if (field("lat")) basket.drop = { lat: +field("lat"), lng: +field("lng") }
-      const quote = await request<Quote>("/orders/quote", token, basket)
-      setConfirmation({ basket, key: crypto.randomUUID(), quote, restaurant: restaurant.name })
-      window.scrollTo(0, 0)
-    } catch (err) {
-      setError(problem(err))
+    } catch (e) {
+      setError(problem(e))
+      if (!confirmation) refresh((v) => v + 1)
     } finally {
       setPending(false)
     }
   }
+  if (confirmation)
+    return (
+      <section className="wrap narrow checkout">
+        <Button
+          variant="ghost"
+          disabled={pending}
+          onClick={() => {
+            review(undefined)
+            setError("")
+            refresh((v) => v + 1)
+          }}
+        >
+          <ArrowLeft />
+          Edit cart
+        </Button>
+        <h1>Review order</h1>
+        <article className="paper">
+          <h2>{confirmation.restaurant}</h2>
+          <p className="destination">
+            <MapPin size={17} />
+            {user.address}
+          </p>
+          <Receipt items={confirmation.basket.items} quote={confirmation.quote} />
+          {confirmation.basket.note && <p>Kitchen note · {confirmation.basket.note}</p>}
+          <p>Placing this order holds your portions for 15 minutes. Pay before the hold expires.</p>
+          <Notice text={error} />
+          <Button size="lg" disabled={pending} onClick={submit}>
+            Place order · {money(confirmation.quote.total)}
+          </Button>
+        </article>
+      </section>
+    )
   return (
-    <section className="checkout wrap narrow">
+    <div className="wrap board checkout">
       <Button
         variant="ghost"
         disabled={pending}
-        onClick={() => {
-          if (confirmation) {
-            setConfirmation(undefined)
-            setError("")
-          } else cancel()
-        }}
+        onClick={() => (selected ? changeShop("") : cancel())}
       >
-        <ArrowLeft data-icon="inline-start" />
-        {confirmation ? "Edit order" : "Orders"}
+        <ArrowLeft />
+        {selected ? "All kitchens" : "Your orders"}
       </Button>
-      <h1>{confirmation ? "Review your order" : "New order"}</h1>
-      <form ref={form} onSubmit={submit} className="paper">
-        <fieldset hidden={!!confirmation} disabled={pending || !!confirmation}>
-          <FieldGroup>
-            <Field>
-              <FieldLabel htmlFor="shop">Restaurant</FieldLabel>
-              {loading && !shops.length ? (
-                <Skeleton className="h-11 w-full" />
-              ) : shops.length ? (
-                <Select
-                  value={selected}
-                  onValueChange={(id) => {
-                    if (id) setSelected(id)
-                  }}
-                  disabled={pending}
-                  items={shops.map((s) => ({
-                    value: s.id,
-                    label: s.name + " · " + s.avg_prep_minutes + " min",
-                  }))}
-                >
-                  <SelectTrigger id="shop" className="w-full">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectGroup>
-                      {shops.map((s) => (
-                        <SelectItem key={s.id} value={s.id}>
-                          {s.name} · {s.avg_prep_minutes} min · {s.id.slice(0, 6)}
-                        </SelectItem>
-                      ))}
-                    </SelectGroup>
-                  </SelectContent>
-                </Select>
-              ) : (
-                <p>No open restaurants on this page.</p>
-              )}
-              {rating?.count ? (
-                <p>
-                  {rating.average.toFixed(1)} / 5 from {rating.count} reviews
-                </p>
-              ) : null}
-              {more && (
-                <Button
-                  type="button"
-                  variant="outline"
-                  disabled={loading}
-                  onClick={() => (error ? setRetry(retry + 1) : setOffset(offset + 100))}
-                >
-                  {loading ? "Loading…" : error ? "Retry restaurants" : "More restaurants"}
-                </Button>
-              )}
-            </Field>
-            <Separator />
-            <div>
-              <h2>Your dishes</h2>
-              <p>Use the names and prices from the restaurant’s menu.</p>
-            </div>
-            {lines.map((id) => (
-              <div className="item-edit" key={id}>
-                <TextField
-                  label="Dish name"
-                  name={"item" + id}
-                  placeholder="Dish name"
-                  defaultValue={near && !id ? "Margherita pizza" : ""}
-                  required
-                  maxLength={120}
-                />
-                <TextField
-                  label="Price in ₹"
-                  name={"price" + id}
-                  type="number"
-                  min=".01"
-                  step=".01"
-                  defaultValue={near && !id ? 295 : undefined}
-                  required
-                />
-                <TextField
-                  label="Qty"
-                  name={"qty" + id}
-                  type="number"
-                  defaultValue={1}
-                  min={1}
-                  max={99}
-                  required
-                />
-                {lines.length > 1 && (
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="icon"
-                    aria-label="Remove item"
-                    onClick={() => setLines(lines.filter((n) => n !== id))}
-                  >
-                    <Trash2 />
-                  </Button>
-                )}
-              </div>
-            ))}
-            <Button
-              type="button"
-              variant="outline"
-              disabled={lines.length === 50}
-              onClick={() => setLines([...lines, ++counter.current])}
-            >
-              <Plus data-icon="inline-start" />
-              Add a dish
-            </Button>
-            <Separator />
-            <div>
-              <h2>Deliver to</h2>
+      {!selected ? (
+        <Discovery user={user} select={changeShop} />
+      ) : (
+        <>
+          <Notice text={shop.error || menu.error} />
+          {shop.data && (
+            <header className="menu-heading">
               <p>
-                {near
-                  ? "Sample destination for this delivery."
-                  : "Leave both coordinates empty to use your saved home."}
+                {shop.data.cuisine} · {(shop.data.distance_m / 1000).toFixed(1)} km ·{" "}
+                {shop.data.avg_prep_minutes} min prep{" "}
+                {rating.data?.count ? " · ★ " + rating.data.average : ""}
               </p>
-            </div>
-            <Coordinates
-              optional
-              lat={near ? +(near.lat + 0.006).toFixed(5) : undefined}
-              lng={near ? +(near.lng + 0.012).toFixed(5) : undefined}
-            />
-            {!near && (
-              <Button type="button" variant="outline" onClick={locate}>
-                <LocateFixed data-icon="inline-start" />
-                Use my location
+              <h1>{shop.data.name}</h1>
+              <p>{shop.data.description}</p>
+              <small>
+                Listed hours {shop.data.opens_at} – {shop.data.closes_at} · Taking orders all day
+              </small>
+            </header>
+          )}
+          <div className="market">
+            <section className="paper dishes">
+              <h2>Today’s menu</h2>
+              {!menu.data && !menu.error && <Skeleton className="h-56" />}
+              {menu.data?.map((d) => {
+                const qty = quantities[d.id] || 0
+                const set = (n: number) => update((old) => ({ ...old, [d.id]: n }))
+                return (
+                  <div className="dish" key={d.id}>
+                    <div>
+                      <h3>{d.name}</h3>
+                      <p>{d.description}</p>
+                      <small>
+                        {d.portion_size} {d.unit} ·{" "}
+                        {d.orderable
+                          ? d.remaining + " left"
+                          : d.available
+                            ? "Sold out"
+                            : "Unavailable"}
+                      </small>
+                    </div>
+                    <div className="dish-action">
+                      <strong>{money(d.price)}</strong>
+                      {qty ? (
+                        <div className="quantity">
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            disabled={pending}
+                            aria-label={"Remove " + d.name}
+                            onClick={() => set(qty - 1)}
+                          >
+                            <Minus />
+                          </Button>
+                          <b>{qty}</b>
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            aria-label={"Add another " + d.name}
+                            disabled={pending || !d.orderable || qty >= Math.min(99, d.remaining)}
+                            onClick={() => set(qty + 1)}
+                          >
+                            <Plus />
+                          </Button>
+                        </div>
+                      ) : (
+                        <Button
+                          variant="outline"
+                          disabled={pending || !d.orderable}
+                          aria-label={"Add " + d.name}
+                          onClick={() => set(1)}
+                        >
+                          Add <Plus />
+                        </Button>
+                      )}
+                    </div>
+                  </div>
+                )
+              })}
+            </section>
+            <aside className="paper cart">
+              <h2 className="destination">
+                <ShoppingBag />
+                Your cart
+              </h2>
+              <p className="destination">
+                <MapPin size={17} />
+                {user.address}
+              </p>
+              {!items.length && <p>Add dishes from the menu to start your order.</p>}
+              {items.map((i) => (
+                <div className="line" key={i.dish_id}>
+                  <b>
+                    {i.quantity} × {i.name}
+                  </b>
+                  <span>{money(i.quantity * i.price)}</span>
+                </div>
+              ))}
+              <label>
+                Special instructions
+                <Textarea
+                  className="mt-2"
+                  maxLength={500}
+                  value={note}
+                  onChange={(e) => setNote(e.target.value)}
+                  disabled={pending}
+                  placeholder="For example, less spicy"
+                />
+              </label>
+              <div className="line">
+                <strong>Food subtotal</strong>
+                <strong>{money(subtotal)}</strong>
+              </div>
+              <p>Delivery and Plus savings appear at review.</p>
+              <Notice
+                text={
+                  invalid
+                    ? "Stock changed. Reduce the quantities to match today’s availability."
+                    : error
+                }
+              />
+              <Button disabled={pending || invalid || !items.length || !shop.data} onClick={submit}>
+                {pending ? "Checking…" : "Review order"}
               </Button>
-            )}
-            <TextField
-              label="Street address (optional)"
-              name="address"
-              maxLength={500}
-              autoComplete="street-address"
-            />
-            <Field>
-              <FieldLabel htmlFor="note">Delivery instructions (optional)</FieldLabel>
-              <Textarea id="note" name="note" maxLength={500} />
-            </Field>
-          </FieldGroup>
-        </fieldset>
-        {confirmation && (
-          <>
-            <h2>{confirmation.restaurant}</h2>
-            <Receipt items={confirmation.basket.items} quote={confirmation.quote} />
-            <p>
-              Delivery to {confirmation.basket.address}{" "}
-              {confirmation.basket.drop
-                ? [confirmation.basket.drop.lat, confirmation.basket.drop.lng].join(", ")
-                : "Saved home"}
-            </p>
-            {confirmation.basket.note && <p>{confirmation.basket.note}</p>}
-          </>
-        )}
-        <Notice text={error} />
-        {selected && (
-          <Submit
-            text={
-              confirmation ? "Place order · " + money(confirmation.quote.total) : "Review order"
-            }
-            busy={pending || loading}
-          />
-        )}
-      </form>
-    </section>
+            </aside>
+          </div>
+        </>
+      )}
+    </div>
   )
 }

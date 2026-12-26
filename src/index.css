@@ -1049,3 +1049,231 @@ form.actions input {
     padding-inline: 7px;
   }
 }
+
+/* Registration and menu management */
+[data-slot="dialog-content"].profile-dialog {
+  max-width: min(94vw, 560px);
+}
+.address-fields,
+.units,
+.dish-action,
+.handover {
+  display: grid;
+  gap: 0.65rem;
+  min-width: 0;
+}
+.address-fields p,
+.menu-heading small,
+.dish small,
+.kitchen-list small,
+.handover p {
+  font-size: 0.87rem;
+  color: var(--muted-foreground);
+}
+.address-match {
+  text-align: left;
+  font-weight: 650;
+  padding: 0.8rem;
+  border-radius: 0.7rem;
+  background: var(--secondary);
+  cursor: pointer;
+}
+.address-map.leaflet-container {
+  height: 185px;
+  width: 100%;
+  border-radius: 12px;
+  isolation: isolate;
+}
+.units {
+  font-weight: 700;
+  font-size: 0.9rem;
+}
+.units select {
+  border: 1px solid var(--border);
+  border-radius: 0.7rem;
+  background: var(--card);
+  height: 44px;
+  padding: 0 10px;
+  font-weight: 500;
+}
+.demo-banner {
+  background: #143d32;
+  color: #fffaf1;
+  padding: 0.75rem 5%;
+  text-align: center;
+  font-size: 0.94rem;
+}
+.demo-banner b {
+  color: #ffcd91;
+}
+.destination {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+}
+.destination svg {
+  flex-shrink: 0;
+}
+.destination input {
+  accent-color: var(--primary);
+  width: 18px;
+  height: 18px;
+}
+.kitchen-manager .line,
+.discovery .line {
+  flex-wrap: wrap;
+}
+.kitchen-manager summary {
+  cursor: pointer;
+  font-weight: 700;
+}
+.kitchen-manager details[open] summary {
+  margin-bottom: 1.2rem;
+}
+.discovery {
+  margin-top: 1.8rem;
+  padding: 1.45rem 0;
+  border-block: 1px solid var(--border);
+}
+.discovery > .line {
+  margin-bottom: 0.35rem;
+}
+.discovery > .line span {
+  font-size: 0.88rem;
+  color: var(--muted-foreground);
+}
+.discovery .actions:has(button) {
+  margin-top: 1rem;
+}
+.kitchen-list {
+  display: grid;
+  gap: 0.8rem;
+  margin-top: 1rem;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr));
+  max-height: 340px;
+  overflow: auto;
+}
+.kitchen-list button {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  text-align: left;
+  padding: 1.1rem;
+  cursor: pointer;
+  transition:
+    border-color 0.2s,
+    background 0.2s;
+}
+.kitchen-list button:hover,
+.kitchen-list button:focus-visible {
+  background: #fff7ec;
+  border-color: var(--primary);
+}
+.kitchen-symbol {
+  border-radius: 50%;
+  background: #fce4d3;
+  color: #a63019;
+  display: grid;
+  place-items: center;
+  flex: 0 0 42px;
+  height: 42px;
+}
+.kitchen-list b,
+.kitchen-list small {
+  display: block;
+}
+.kitchen-list b {
+  font-size: 1.13rem;
+  margin-bottom: 0.25rem;
+}
+.menu-heading {
+  margin: 2rem 0;
+  display: grid;
+  gap: 0.45rem;
+}
+.menu-heading p:first-child {
+  font-weight: 700;
+  color: var(--primary);
+}
+.market {
+  display: grid;
+  grid-template-columns: minmax(0, 1.45fr) minmax(315px, 1fr);
+  gap: 1.6rem;
+  align-items: start;
+}
+.cart {
+  position: sticky;
+  top: 1rem;
+}
+.dish {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 1rem;
+}
+.dish + .dish {
+  border-top: 1px solid var(--border);
+  padding-top: 1.1rem;
+}
+.kitchen-manager .dish {
+  padding-bottom: 0.9rem;
+}
+.dish p {
+  margin: 0.25rem 0;
+}
+.dish-action {
+  justify-items: end;
+  min-width: max-content;
+}
+.dish-action button {
+  color: #a63420;
+}
+.quantity {
+  display: flex;
+  align-items: center;
+  gap: 0.2rem;
+  background: #fff4e9;
+  border-radius: 0.8rem;
+}
+.handover {
+  background: #e8f3e8;
+  border-radius: 14px;
+  padding: 1rem;
+}
+.handover strong {
+  font-size: 2rem;
+  font-weight: 800;
+  letter-spacing: 0.2em;
+  font-variant-numeric: tabular-nums;
+}
+.handover input {
+  letter-spacing: 0.1em;
+}
+@media (max-width: 760px) {
+  .market {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .cart {
+    position: static;
+  }
+  .menu-heading h1 {
+    font-size: 2rem;
+  }
+  .dish {
+    flex-wrap: wrap;
+  }
+  .dish > div:first-child {
+    flex: 1;
+    min-width: 115px;
+  }
+  .checkout .paper {
+    gap: 1rem;
+  }
+  .demo-banner {
+    font-size: 0.84rem;
+    text-align: left;
+  }
+}
